@@ -7,7 +7,7 @@ name = "originchaindb"
 version = "1.0.0rc1"
 description = "OriginChainDB Python client for SQL, full-text search, vector search, and graph queries."
 readme = "README.md"
-authors = [{ name = "Silicoyn Technologies", email = "support@originchain.ai" }]
+authors = [{ name = "Silicoyn Technologies", email = "support@originchaindb.com" }]
 license = { text = "MIT" }
 requires-python = ">=3.10"
 classifiers = [

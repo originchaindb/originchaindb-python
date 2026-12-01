@@ -1,6 +1,6 @@
 # Security
 
-Report suspected vulnerabilities privately to support@originchain.ai.
+Report suspected vulnerabilities privately to support@originchaindb.com.
 Include the SDK version, runtime, reproduction steps and a redacted request ID.
 Do not include tokens, database passwords, customer data, or private endpoints.
 
