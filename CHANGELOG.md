@@ -2,6 +2,8 @@
 
 ## 1.0.0-rc.1 — unreleased
 
+- The PyPI distribution is now `originchaindb` (it was `originchain`). The import
+  name stays `originchain`, so application code does not change.
 - Handwritten language-native clients around the shared database contract.
 - Connect using `OC_URL` and `OC_TOKEN`.
 - Consistent SQL, schema, row, vector, full-text and graph namespaces.

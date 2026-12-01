@@ -99,7 +99,7 @@ announced in a verified release. Confirm its registry coordinate and provenance
 first. Until then, use the source instructions in the README.
 
 ```sh
-python -m pip install "originchain==RELEASED_VERSION"
+python -m pip install "originchaindb==RELEASED_VERSION"
 ```
 
 Commit your application's dependency lockfile and review its resolved version.

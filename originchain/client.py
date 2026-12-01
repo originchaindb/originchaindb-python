@@ -31,7 +31,7 @@ from importlib.util import find_spec
 # now advertised by the engine, a persistent client can multiplex many
 # requests over one TCP+TLS connection instead of paying a fresh
 # handshake (~300 ms from outside the engine's region) on every call.
-# `pip install originchain[http2]` pulls in `h2`; bare `pip install
+# `pip install originchaindb[http2]` pulls in `h2`; bare `pip install
 # originchain` keeps HTTP/1.1 so existing installs don't break.
 _HTTP2_AVAILABLE = find_spec("h2") is not None
 
