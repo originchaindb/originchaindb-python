@@ -6,11 +6,13 @@ for these operations, with native Python types and conventions.
 
 [![CI](https://github.com/originchaindb/originchaindb-python/actions/workflows/ci.yml/badge.svg)](https://github.com/originchaindb/originchaindb-python/actions/workflows/ci.yml)
 
-**Requirements:** Python 3.10+. **Package:** `originchain`.
+**Requirements:** Python 3.10+. **Package:** `originchaindb` (import `originchain`).
 
 > This README describes the **1.0.0rc1 source candidate**. It has not been
-> published to package registries. Follow the source installation below; an older
-> registry package may expose a different API.
+> published to package registries. Follow the source installation below. The
+> `originchaindb` 0.1.x releases on PyPI are an older generated client with a
+> different API, and the PyPI package `originchain` is the previous name of this
+> SDK; neither matches this README.
 
 [Install](#installation) | [Connect](#connect-and-run-your-first-query) |
 [Examples](#product-catalog-example) | [Results](#understanding-sql-results) |

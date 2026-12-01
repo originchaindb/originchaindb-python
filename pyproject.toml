@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "originchain"
+name = "originchaindb"
 version = "1.0.0rc1"
 description = "OriginChainDB Python client for SQL, full-text search, vector search, and graph queries."
 readme = "README.md"
@@ -25,7 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 async = []  # async client uses httpx directly; no extras required.
 # Back-compat alias - the 0.3.x `[http2]` extra is now a no-op since h2
-# is a hard dep. Kept so `pip install originchain[http2]` doesn't break
+# is a hard dep. Kept so `pip install originchaindb[http2]` doesn't break
 # existing requirements files / CI pins.
 http2 = []
 dev = [
