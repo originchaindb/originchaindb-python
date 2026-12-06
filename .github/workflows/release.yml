@@ -1,0 +1,162 @@
+name: Release to PyPI
+
+# Publishes one already-verified CI build of originchaindb to PyPI.
+# It never builds or rebuilds: it re-checks the exact sdk-verified-build
+# artifact from a successful CI run on main, then uploads those files.
+#
+# Guards:
+# - Manual dispatch only (no tag or push trigger).
+# - The publish job runs in the `pypi` environment. Configure required
+#   reviewers and restrict deployment branches to main before first use.
+# - PyPI authentication uses trusted publishing (OIDC). No token is stored.
+#
+# This workflow is not release authorization. Run it only after the
+# publishing hold in SDK-PUBLISHING.md has been lifted for this version.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ci_run_id:
+        description: "ID of the successful CI run on main to publish"
+        required: true
+        type: string
+      source_sha:
+        description: "Full 40-character commit SHA that the CI run built"
+        required: true
+        type: string
+      version:
+        description: "Expected package version, e.g. 1.0.0rc1"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pypi
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify the approved build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CI_RUN: ${{ inputs.ci_run_id }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check the CI run identity
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "source_sha must be a full 40-character SHA"; exit 1; }
+          [[ "$CI_RUN" =~ ^[0-9]+$ ]] || { echo "ci_run_id must be numeric"; exit 1; }
+          gh run view "$CI_RUN" --repo "$GITHUB_REPOSITORY" \
+            --json headSha,headBranch,event,status,conclusion,workflowName > run.json
+          python3 - <<'PY'
+          import json, os, sys
+          run = json.load(open("run.json"))
+          want = {"headSha": os.environ["SOURCE_SHA"], "headBranch": "main", "event": "push",
+                  "status": "completed", "conclusion": "success", "workflowName": "CI"}
+          bad = {k: {"found": run.get(k), "expected": v} for k, v in want.items() if run.get(k) != v}
+          if bad:
+              sys.exit(f"CI run does not match this release: {json.dumps(bad)}")
+          print("CI run matches source commit and succeeded on main")
+          PY
+
+      - name: Download the verified build
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: sdk-verified-build
+          path: release-files
+          run-id: ${{ inputs.ci_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Check manifest, hashes and version
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          root = Path("release-files")
+          m = json.loads((root / "build.json").read_text())
+          version = os.environ["VERSION"]
+          errors = []
+          if m.get("source_repository") != os.environ["GITHUB_REPOSITORY"]:
+              errors.append(f"manifest repository {m.get('source_repository')!r}")
+          if m.get("source_commit") != os.environ["SOURCE_SHA"]:
+              errors.append(f"manifest commit {m.get('source_commit')!r}")
+          if str(m.get("workflow_run")) != os.environ["CI_RUN"]:
+              errors.append(f"manifest workflow run {m.get('workflow_run')!r}")
+          listed = {a["name"]: a for a in m.get("artifacts", [])}
+          present = {p.name for p in root.iterdir() if p.is_file() and p.name != "build.json"}
+          if set(listed) != present:
+              errors.append(f"files {sorted(present)} differ from manifest {sorted(listed)}")
+          for name in sorted(present & set(listed)):
+              data = (root / name).read_bytes()
+              if hashlib.sha256(data).hexdigest() != listed[name]["sha256"] or len(data) != listed[name]["bytes"]:
+                  errors.append(f"{name} hash or size does not match the manifest")
+          wheels = [n for n in present if n.endswith(".whl")]
+          sdists = [n for n in present if n.endswith(".tar.gz")]
+          if len(wheels) != 1 or not wheels[0].startswith(f"originchaindb-{version}-"):
+              errors.append(f"expected one originchaindb {version} wheel, found {wheels}")
+          if sdists != [f"originchaindb-{version}.tar.gz"]:
+              errors.append(f"expected originchaindb-{version}.tar.gz, found {sdists}")
+          if errors:
+              sys.exit("Release candidate rejected:\n- " + "\n- ".join(errors))
+          print("Manifest, hashes and version match")
+          PY
+
+      - name: Verify signed provenance
+        run: |
+          set -euo pipefail
+          for file in release-files/*.whl release-files/*.tar.gz; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+              --source-digest "$SOURCE_SHA" --source-ref refs/heads/main
+          done
+
+      - name: Check the version is not already on PyPI
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/originchaindb/$VERSION/json")
+          if [ "$code" != "404" ]; then
+            echo "originchaindb $VERSION already exists on PyPI, or the check failed (HTTP $code). Published versions are immutable; choose a new version."
+            exit 1
+          fi
+
+      - name: Pass the checked files to the publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pypi-release-candidate
+          path: |
+            release-files/*.whl
+            release-files/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish to PyPI
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/originchaindb/${{ inputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: pypi-release-candidate
+          path: dist
+      - name: Upload to PyPI with trusted publishing
+        # TODO before first use: pin this action to a full commit SHA, like the other actions here.
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
