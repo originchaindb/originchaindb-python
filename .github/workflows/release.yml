@@ -156,7 +156,6 @@ jobs:
           name: pypi-release-candidate
           path: dist
       - name: Upload to PyPI with trusted publishing
-        # TODO before first use: pin this action to a full commit SHA, like the other actions here.
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/
