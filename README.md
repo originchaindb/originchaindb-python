@@ -8,8 +8,8 @@ for these operations, with native Python types and conventions.
 
 **Requirements:** Python 3.10+. **Package:** `originchaindb` (import `originchain`).
 
-> This README describes the **1.0.0rc1 source candidate**. It has not been
-> published to package registries. Follow the source installation below. The
+> **1.0.0rc1** is a release candidate, published on PyPI as
+> [`originchaindb`](https://pypi.org/project/originchaindb/1.0.0rc1/). The
 > `originchaindb` 0.1.x releases on PyPI are an older generated client with a
 > different API, and the PyPI package `originchain` is the previous name of this
 > SDK; neither matches this README.
@@ -19,6 +19,25 @@ for these operations, with native Python types and conventions.
 [Errors](#handling-errors) | [Source](#source-layout)
 
 ## Installation
+
+Install the release candidate from PyPI, pinning the exact version:
+
+```sh
+python -m pip install "originchaindb==1.0.0rc1"
+```
+
+Because it is a pre-release, pip selects it only when the version is pinned or
+`--pre` is given; an unpinned `pip install originchaindb` resolves the older 0.1.x client.
+
+The import remains `originchain`. Both synchronous and asynchronous clients are
+included; no separate async package is needed.
+
+Pin the exact version in your application's requirements. See the
+[changelog](CHANGELOG.md) before updating.
+
+### Install from source
+
+To run the examples or work on the SDK, use a checkout:
 
 ```sh
 git clone https://github.com/originchaindb/originchaindb-python.git
@@ -32,12 +51,6 @@ Activate `.venv` using `source .venv/bin/activate` on macOS/Linux or
 ```sh
 python -m pip install .
 ```
-
-The import remains `originchain`. Both synchronous and asynchronous clients are
-included; no separate async package is needed.
-
-Pin a reviewed source commit in your application or build process. See the
-[changelog](CHANGELOG.md) before updating.
 
 ## Connect and run your first query
 
