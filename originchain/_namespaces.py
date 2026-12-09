@@ -23,10 +23,13 @@ from __future__ import annotations
 from ._paths import segment
 
 import json as _json
+import time
 import warnings
-from typing import TYPE_CHECKING, Any, List, Literal, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, List, Literal, Mapping, Optional, Sequence
 
 from . import _connect
+from . import _vector_bulk
+from .iteration import BatchWriteError
 
 from .models import (
     CentroidsPreview,
@@ -48,6 +51,7 @@ from .models import (
     VectorDeleteBulkResult,
     VectorDeleteResult,
     VectorHitV2,
+    VectorPutBulkResult,
     _decode_sql_exec_response,
     _decode_sql_result,
 )
@@ -383,6 +387,74 @@ class _VectorNamespace:
             f"vector/{segment(table)}/put",
             json=body,
         )
+
+    def put_bulk(
+        self,
+        table: str,
+        vectors: Iterable[Any],
+        *,
+        dim: Optional[int] = None,
+        metric: Optional[Literal["cosine", "dot", "l2", "manhattan"]] = None,
+        embedder: Optional[str] = None,
+        quantization: Any = None,
+        index: Optional[Literal["hnsw", "ivf", "ivf_pq"]] = None,
+        batch_size: int = 1000,
+        max_bytes: int = 16 * 1024 * 1024,
+        retries: int = 3,
+    ) -> VectorPutBulkResult:
+        """Upsert many vectors through ``POST vector/:table/put_bulk``.
+
+        ``vectors`` is any iterable, read lazily, of mappings
+        ``{"id", "embedding", "metadata"?}`` or tuples
+        ``(id, embedding[, metadata])``. ``dim`` defaults to the length of
+        the first embedding; every embedding must match it.
+
+        The vectors are sent in requests of at most ``batch_size`` vectors
+        and ``max_bytes`` body bytes (the engine refuses more than 100,000
+        vectors or 64 MiB in one request). Each request is atomic, but the
+        call as a whole is not: if a request fails, the ones before it
+        stay written. The failure is raised as :class:`BatchWriteError`;
+        its ``offset`` is the first input vector that may not be written,
+        and its ``__cause__`` is the engine's error. Resending from
+        ``offset`` is safe: a put is an upsert.
+
+        A request is resent, at most ``retries`` times and within the
+        client's ``max_retry_time``, only when the engine wrote nothing:
+        a 409 ``vector_collection_changed`` (a concurrent write raced it)
+        or a 429 (the engine was at its write budget). A 5xx or a
+        transport error is never resent, because the request may have
+        committed.
+
+        A 413 with ``reason`` ``request_parse_too_large`` means a request
+        would take too much engine memory to parse (heavy metadata): pass
+        a smaller ``batch_size`` or ``max_bytes``."""
+        _vector_bulk.check_limits(batch_size, max_bytes, retries)
+        fields = {"metric": metric, "embedder": embedder,
+                  "quantization": quantization, "index": index}
+        target = f"vector/{segment(table)}/put_bulk"
+        headers = {"Content-Type": "application/json"}
+        inserted = requests = elapsed_ms = 0
+        for batch in _vector_bulk.plan(vectors, dim=dim, fields=fields,
+                                       batch_size=batch_size, max_bytes=max_bytes):
+            deadline = time.monotonic() + self._p.max_retry_time
+            attempt = 0
+            while True:
+                try:
+                    payload = self._p._request("POST", target, content=batch.body,
+                                               headers=headers, retry_safe=False).json()
+                    done, took = _vector_bulk.ack(payload, batch.count)
+                    break
+                except Exception as error:
+                    wait = _vector_bulk.nothing_written_wait(error)
+                    if (wait is None or attempt >= retries
+                            or wait >= deadline - time.monotonic()):
+                        raise BatchWriteError(batch.offset, batch.count, "unknown") from error
+                    attempt += 1
+                    time.sleep(wait)
+            inserted += done
+            requests += 1
+            elapsed_ms += took
+        return VectorPutBulkResult(inserted=inserted, requests=requests, elapsed_ms=elapsed_ms)
 
     def topk(
         self,

@@ -22,4 +22,9 @@
 - Fresh application installation checks and signed CI artifact provenance.
 - Complete bulk/read/resume example and detailed recovery guidance.
 
+- `vector.put_bulk` upserts many vectors in bounded requests (1,000 vectors and
+  16 MiB each by default), reads its input lazily, and resends only the two
+  answers that wrote nothing (a 409 `vector_collection_changed` and a 429). A
+  failed request is raised as `BatchWriteError` with the input range it covered.
+
 This candidate has not been published to package registries.

@@ -181,6 +181,17 @@ for hit in hits:
 Each hit exposes an ID, score, optional metadata, and the original hit. Do not
 assume the score is a probability; its interpretation depends on the metric.
 
+To load many vectors, use `put_bulk`. It sends them in bounded requests (1,000
+vectors by default). Each request is all-or-nothing. If one fails, the error's
+`offset` is the first vector that may not be written, and resending from there
+is safe because a put replaces any vector with the same ID.
+
+```python
+rows = [(f"p{i}", embedding, {"category": "tools"}) for i in range(10_000)]
+result = db.vector.put_bulk(schema, rows)
+print(result.inserted, result.requests)
+```
+
 ### Search text
 
 Index the description explicitly, then use ranked BM25 search. Search defaults

@@ -11,9 +11,13 @@ apply to these methods.
 from __future__ import annotations
 
 from ._paths import segment
+import asyncio
 import json as _json
-from typing import TYPE_CHECKING, Any, List, Literal, Mapping, Optional, Sequence
+import time
+from typing import TYPE_CHECKING, Any, Iterable, List, Literal, Mapping, Optional, Sequence
 from . import _connect
+from . import _vector_bulk
+from .iteration import BatchWriteError
 from .models import (
     CentroidsPreview,
     FacetBucket,
@@ -34,6 +38,7 @@ from .models import (
     VectorDeleteBulkResult,
     VectorDeleteResult,
     VectorHitV2,
+    VectorPutBulkResult,
     _decode_sql_exec_response,
     _decode_sql_result,
 )
@@ -268,6 +273,53 @@ class _AsyncVectorNamespace:
                 json=body,
             )
         )
+
+    async def put_bulk(
+        self,
+        table: str,
+        vectors: Iterable[Any],
+        *,
+        dim: Optional[int] = None,
+        metric: Optional[Literal["cosine", "dot", "l2", "manhattan"]] = None,
+        embedder: Optional[str] = None,
+        quantization: Any = None,
+        index: Optional[Literal["hnsw", "ivf", "ivf_pq"]] = None,
+        batch_size: int = 1000,
+        max_bytes: int = 16 * 1024 * 1024,
+        retries: int = 3,
+    ) -> VectorPutBulkResult:
+        """Async :meth:`originchain._namespaces._VectorNamespace.put_bulk`:
+        the same batching, the same two resent answers (409
+        ``vector_collection_changed`` and 429, which write nothing), and the
+        same :class:`BatchWriteError` on a failed request. ``vectors`` is a
+        plain iterable, read lazily."""
+        _vector_bulk.check_limits(batch_size, max_bytes, retries)
+        fields = {"metric": metric, "embedder": embedder,
+                  "quantization": quantization, "index": index}
+        target = f"vector/{segment(table)}/put_bulk"
+        headers = {"Content-Type": "application/json"}
+        inserted = requests = elapsed_ms = 0
+        for batch in _vector_bulk.plan(vectors, dim=dim, fields=fields,
+                                       batch_size=batch_size, max_bytes=max_bytes):
+            deadline = time.monotonic() + self._p.max_retry_time
+            attempt = 0
+            while True:
+                try:
+                    payload = (await self._p._request("POST", target, content=batch.body,
+                                                      headers=headers, retry_safe=False)).json()
+                    done, took = _vector_bulk.ack(payload, batch.count)
+                    break
+                except Exception as error:
+                    wait = _vector_bulk.nothing_written_wait(error)
+                    if (wait is None or attempt >= retries
+                            or wait >= deadline - time.monotonic()):
+                        raise BatchWriteError(batch.offset, batch.count, "unknown") from error
+                    attempt += 1
+                    await asyncio.sleep(wait)
+            inserted += done
+            requests += 1
+            elapsed_ms += took
+        return VectorPutBulkResult(inserted=inserted, requests=requests, elapsed_ms=elapsed_ms)
 
     async def topk(
         self,
