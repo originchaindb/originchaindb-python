@@ -415,45 +415,63 @@ class _VectorNamespace:
         call as a whole is not: if a request fails, the ones before it
         stay written. The failure is raised as :class:`BatchWriteError`;
         its ``offset`` is the first input vector that may not be written,
-        and its ``__cause__`` is the engine's error. Resending from
-        ``offset`` is safe: a put is an upsert.
+        and its ``__cause__`` is the engine's error. With outcome
+        ``"not_sent"`` (a vector the client refused to encode), nothing
+        from ``offset`` on was sent. With outcome ``"unknown"``, the
+        request at ``offset`` may or may not have committed: sending it
+        again writes the same values (a put is an upsert), but if another
+        writer changed one of those ids in between, the resend overwrites
+        that newer value.
 
         A request is resent, at most ``retries`` times and within the
         client's ``max_retry_time``, only when the engine wrote nothing:
         a 409 ``vector_collection_changed`` (a concurrent write raced it)
         or a 429 (the engine was at its write budget). A 5xx or a
         transport error is never resent, because the request may have
-        committed.
+        committed. Every attempt of one request carries the same logical
+        request id and ``Idempotency-Key``.
+
+        An interrupt (``KeyboardInterrupt``) propagates as itself, not as
+        :class:`BatchWriteError`: the requests before it stay written and
+        the one in flight may or may not have committed.
 
         A 413 with ``reason`` ``request_parse_too_large`` means a request
         would take too much engine memory to parse (heavy metadata): pass
         a smaller ``batch_size`` or ``max_bytes``."""
-        _vector_bulk.check_limits(batch_size, max_bytes, retries)
+        try:
+            _vector_bulk.check_limits(batch_size, max_bytes, retries)
+        except Exception:
+            _vector_bulk.close_source(vectors)
+            raise
         fields = {"metric": metric, "embedder": embedder,
                   "quantization": quantization, "index": index}
         target = f"vector/{segment(table)}/put_bulk"
-        headers = {"Content-Type": "application/json"}
         inserted = requests = elapsed_ms = 0
-        for batch in _vector_bulk.plan(vectors, dim=dim, fields=fields,
-                                       batch_size=batch_size, max_bytes=max_bytes):
-            deadline = time.monotonic() + self._p.max_retry_time
-            attempt = 0
-            while True:
-                try:
-                    payload = self._p._request("POST", target, content=batch.body,
-                                               headers=headers, retry_safe=False).json()
-                    done, took = _vector_bulk.ack(payload, batch.count)
-                    break
-                except Exception as error:
-                    wait = _vector_bulk.nothing_written_wait(error)
-                    if (wait is None or attempt >= retries
-                            or wait >= deadline - time.monotonic()):
-                        raise BatchWriteError(batch.offset, batch.count, "unknown") from error
-                    attempt += 1
-                    time.sleep(wait)
-            inserted += done
-            requests += 1
-            elapsed_ms += took
+        batches = _vector_bulk.plan(vectors, dim=dim, fields=fields,
+                                    batch_size=batch_size, max_bytes=max_bytes)
+        try:
+            for batch in batches:
+                headers = _vector_bulk.batch_headers()
+                deadline = time.monotonic() + self._p.max_retry_time
+                attempt = 0
+                while True:
+                    try:
+                        payload = self._p._request("POST", target, content=batch.body,
+                                                   headers=headers, retry_safe=False).json()
+                        done, took = _vector_bulk.ack(payload, batch.count)
+                        break
+                    except Exception as error:
+                        wait = _vector_bulk.nothing_written_wait(error)
+                        if (wait is None or attempt >= retries
+                                or wait >= deadline - time.monotonic()):
+                            raise BatchWriteError(batch.offset, batch.count, "unknown") from error
+                        attempt += 1
+                        time.sleep(wait)
+                inserted += done
+                requests += 1
+                elapsed_ms += took
+        finally:
+            batches.close()
         return VectorPutBulkResult(inserted=inserted, requests=requests, elapsed_ms=elapsed_ms)
 
     def topk(

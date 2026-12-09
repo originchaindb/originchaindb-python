@@ -14,7 +14,7 @@ from ._paths import segment
 import asyncio
 import json as _json
 import time
-from typing import TYPE_CHECKING, Any, Iterable, List, Literal, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, AsyncIterable, Iterable, List, Literal, Mapping, Optional, Sequence, Union
 from . import _connect
 from . import _vector_bulk
 from .iteration import BatchWriteError
@@ -277,7 +277,7 @@ class _AsyncVectorNamespace:
     async def put_bulk(
         self,
         table: str,
-        vectors: Iterable[Any],
+        vectors: Union[Iterable[Any], AsyncIterable[Any]],
         *,
         dim: Optional[int] = None,
         metric: Optional[Literal["cosine", "dot", "l2", "manhattan"]] = None,
@@ -291,34 +291,48 @@ class _AsyncVectorNamespace:
         """Async :meth:`originchain._namespaces._VectorNamespace.put_bulk`:
         the same batching, the same two resent answers (409
         ``vector_collection_changed`` and 429, which write nothing), and the
-        same :class:`BatchWriteError` on a failed request. ``vectors`` is a
-        plain iterable, read lazily."""
-        _vector_bulk.check_limits(batch_size, max_bytes, retries)
+        same :class:`BatchWriteError` on a failed request. ``vectors`` is an
+        iterable or an async iterable, read lazily; the call yields to the
+        event loop between vectors.
+
+        Task cancellation (including a timeout such as
+        ``asyncio.wait_for``) propagates as itself, not as
+        :class:`BatchWriteError`: the requests before it stay written and
+        the one in flight may or may not have committed."""
+        try:
+            _vector_bulk.check_limits(batch_size, max_bytes, retries)
+        except Exception:
+            await _vector_bulk.aclose_source(vectors)
+            raise
         fields = {"metric": metric, "embedder": embedder,
                   "quantization": quantization, "index": index}
         target = f"vector/{segment(table)}/put_bulk"
-        headers = {"Content-Type": "application/json"}
         inserted = requests = elapsed_ms = 0
-        for batch in _vector_bulk.plan(vectors, dim=dim, fields=fields,
-                                       batch_size=batch_size, max_bytes=max_bytes):
-            deadline = time.monotonic() + self._p.max_retry_time
-            attempt = 0
-            while True:
-                try:
-                    payload = (await self._p._request("POST", target, content=batch.body,
-                                                      headers=headers, retry_safe=False)).json()
-                    done, took = _vector_bulk.ack(payload, batch.count)
-                    break
-                except Exception as error:
-                    wait = _vector_bulk.nothing_written_wait(error)
-                    if (wait is None or attempt >= retries
-                            or wait >= deadline - time.monotonic()):
-                        raise BatchWriteError(batch.offset, batch.count, "unknown") from error
-                    attempt += 1
-                    await asyncio.sleep(wait)
-            inserted += done
-            requests += 1
-            elapsed_ms += took
+        batches = _vector_bulk.aplan(vectors, dim=dim, fields=fields,
+                                     batch_size=batch_size, max_bytes=max_bytes)
+        try:
+            async for batch in batches:
+                headers = _vector_bulk.batch_headers()
+                deadline = time.monotonic() + self._p.max_retry_time
+                attempt = 0
+                while True:
+                    try:
+                        payload = (await self._p._request("POST", target, content=batch.body,
+                                                          headers=headers, retry_safe=False)).json()
+                        done, took = _vector_bulk.ack(payload, batch.count)
+                        break
+                    except Exception as error:
+                        wait = _vector_bulk.nothing_written_wait(error)
+                        if (wait is None or attempt >= retries
+                                or wait >= deadline - time.monotonic()):
+                            raise BatchWriteError(batch.offset, batch.count, "unknown") from error
+                        attempt += 1
+                        await asyncio.sleep(wait)
+                inserted += done
+                requests += 1
+                elapsed_ms += took
+        finally:
+            await batches.aclose()
         return VectorPutBulkResult(inserted=inserted, requests=requests, elapsed_ms=elapsed_ms)
 
     async def topk(

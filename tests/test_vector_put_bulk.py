@@ -131,6 +131,12 @@ def test_bad_vector_after_a_sent_batch_names_its_range(mock_client) -> None:
     {"id": "x", "embedding": [1.0, 2.0, 3.0], "metadata": [1]},
     {"embedding": [1.0, 2.0, 3.0]},
     ["x", [1.0, 2.0, 3.0]],
+    # Review of 235f445: past the float32 range the engine reads infinity and
+    # fails the whole request; an unordered set; non-string metadata keys.
+    {"id": "x", "embedding": [1e39, 0.0, 0.0]},
+    {"id": "x", "embedding": [-1e39, 0.0, 0.0]},
+    {"id": "x", "embedding": {1.0, 2.0, 3.0}},
+    {"id": "x", "embedding": [1.0, 2.0, 3.0], "metadata": {1: "a", "1": "b"}},
 ])
 def test_unencodable_vector_is_not_sent(mock_client, bad: Any) -> None:
     log: list[dict[str, Any]] = []
@@ -264,6 +270,8 @@ def test_wait_past_the_retry_budget_is_not_taken(mock_client, sleeps: list[float
 @pytest.mark.parametrize("payload", [
     {"elapsed_ms": 1},
     {"inserted": 4, "elapsed_ms": 1},
+    {"inserted": 2, "elapsed_ms": 1},
+    {"inserted": 0, "elapsed_ms": 1},
     {"inserted": -1, "elapsed_ms": 1},
     {"inserted": "3", "elapsed_ms": 1},
     {"inserted": 3},
@@ -359,3 +367,177 @@ def test_signature_defaults_match_the_module_constants(method: Any) -> None:
     assert params["batch_size"].default == _vector_bulk.DEFAULT_BATCH_SIZE
     assert params["max_bytes"].default == _vector_bulk.DEFAULT_MAX_BYTES
     assert params["retries"].default == _vector_bulk.DEFAULT_RETRIES
+
+
+# ── Review of 235f445 (2026-12-09) ──
+
+
+def test_the_largest_float32_is_sent(mock_client) -> None:
+    log: list[dict[str, Any]] = []
+    client = mock_client(accept(log))
+    top = _vector_bulk.F32_MAX
+    assert client.vector.put_bulk("embeddings", [("x", [top, -top, 0.0])]).inserted == 1
+    assert log[0]["body"]["vectors"][0]["embedding"] == [top, -top, 0.0]
+
+
+def test_attempts_of_one_request_share_their_ids(mock_client, sleeps: list[float]) -> None:
+    sent: list[httpx.Headers] = []
+    handler, _ = answers(changed())
+
+    def recording(req: httpx.Request) -> httpx.Response:
+        sent.append(req.headers)
+        return handler(req)
+
+    client = mock_client(recording)
+    client.vector.put_bulk("embeddings", vecs(4), batch_size=2)
+    ids = [(h["idempotency-key"], h["x-oc-logical-request-id"]) for h in sent]
+    assert len(ids) == 3  # batch 1 twice (the 409, then its resend), batch 2 once
+    assert ids[0] == ids[1]  # the resend is the same request
+    assert ids[2][0] != ids[0][0] and ids[2][1] != ids[0][1]  # the next batch is not
+
+
+def test_retry_after_zero_still_waits(mock_client, sleeps: list[float]) -> None:
+    handler, seen = answers(httpx.Response(429, headers={"Retry-After": "0"}, json={"error": "busy"}))
+    client = mock_client(handler)
+    assert client.vector.put_bulk("embeddings", vecs(3)).inserted == 3
+    assert len(seen) == 2 and sleeps == [_vector_bulk.MIN_WAIT_S]
+
+
+def test_a_transport_error_is_never_resent(mock_client, sleeps: list[float]) -> None:
+    calls: list[int] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        raise httpx.ConnectError("connection reset", request=req)
+
+    client = mock_client(handler)
+    with pytest.raises(BatchWriteError) as caught:
+        client.vector.put_bulk("embeddings", vecs(3))
+    assert caught.value.outcome == "unknown" and caught.value.offset == 0
+    assert len(calls) == 1 and sleeps == []
+
+
+@pytest.mark.parametrize("kwargs", [{"batch_size": 0}, {"dim": 0}, {"retries": -1}])
+def test_a_refused_call_closes_the_source(mock_client, kwargs: dict[str, Any]) -> None:
+    closed: list[bool] = []
+
+    def source() -> Iterator[dict[str, Any]]:
+        try:
+            yield from vecs(3)
+        finally:
+            closed.append(True)
+
+    client = mock_client(accept([]))
+    gen = source()
+    next(gen)  # started, so closing it runs its finally
+    with pytest.raises(ValueError):
+        client.vector.put_bulk("embeddings", gen, **kwargs)
+    assert closed == [True]
+
+
+@pytest.mark.parametrize("dim", [3, None])
+def test_an_unencodable_field_fails_the_same_with_or_without_dim(mock_client, dim: Any) -> None:
+    log: list[dict[str, Any]] = []
+    client = mock_client(accept(log))
+    with pytest.raises(TypeError):
+        client.vector.put_bulk("embeddings", vecs(3), dim=dim, quantization=object())
+    assert log == []
+
+
+def _async_client(monkeypatch: Any, handler: Callable[[httpx.Request], httpx.Response]) -> Any:
+    from originchain import AsyncOriginChain
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(
+        **{**kw, "transport": httpx.MockTransport(handler)}))
+    return AsyncOriginChain(url="https://test.invalid/v1/tenants/01HX1TESTTENANTXXXXXXXXXX1",
+                            token="test-bearer", max_retries=0, verify=False)
+
+
+def test_async_client_takes_an_async_iterable_and_closes_it(monkeypatch: Any) -> None:
+    import asyncio
+
+    closed: list[bool] = []
+    calls: list[int] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(len(json.loads(req.content)["vectors"]))
+        if len(calls) == 3:
+            return httpx.Response(500, json={"error": "boom"})
+        return httpx.Response(200, json={"inserted": calls[-1], "elapsed_ms": 1})
+
+    async def source() -> Any:
+        try:
+            for v in vecs(7):
+                yield v
+        finally:
+            closed.append(True)
+
+    async def main() -> tuple[BatchWriteError, list[bool]]:
+        client = _async_client(monkeypatch, handler)
+        try:
+            with pytest.raises(BatchWriteError) as caught:
+                await client.vector.put_bulk("embeddings", source(), batch_size=2)
+            # Checked inside the loop: asyncio.run would close a source left
+            # open on its own at shutdown, which would hide the leak.
+            return caught.value, list(closed)
+        finally:
+            await client.aclose()
+
+    error, closed_when_raised = asyncio.run(main())
+    assert calls == [2, 2, 2]
+    assert (error.offset, error.count, error.outcome) == (4, 2, "unknown")
+    assert closed_when_raised == [True]
+
+
+def test_async_put_bulk_yields_to_the_event_loop_while_encoding(monkeypatch: Any) -> None:
+    import asyncio
+
+    ticks: list[int] = []
+
+    async def main() -> None:
+        client = _async_client(monkeypatch, accept([]))
+        stop = asyncio.Event()
+
+        async def ticker() -> None:
+            while not stop.is_set():
+                ticks.append(1)
+                await asyncio.sleep(0)
+
+        task = asyncio.create_task(ticker())
+        try:
+            # One request of 200 vectors: before the fix the whole request was
+            # encoded without yielding once.
+            await client.vector.put_bulk("embeddings", vecs(200), batch_size=1000)
+        finally:
+            stop.set()
+            await task
+            await client.aclose()
+
+    asyncio.run(main())
+    assert len(ticks) >= 200
+
+
+def test_async_cancellation_propagates_as_itself_and_closes_the_source(monkeypatch: Any) -> None:
+    import asyncio
+
+    closed: list[bool] = []
+
+    async def source() -> Any:
+        try:
+            yield vecs(1)[0]
+            await asyncio.sleep(3600)  # a slow producer
+            yield vecs(2)[1]
+        finally:
+            closed.append(True)
+
+    async def main() -> None:
+        client = _async_client(monkeypatch, accept([]))
+        try:
+            await asyncio.wait_for(client.vector.put_bulk("embeddings", source()), 0.2)
+        finally:
+            await client.aclose()
+
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(main())
+    assert closed == [True]
