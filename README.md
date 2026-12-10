@@ -181,6 +181,21 @@ for hit in hits:
 Each hit exposes an ID, score, optional metadata, and the original hit. Do not
 assume the score is a probability; its interpretation depends on the metric.
 
+To load many vectors, use `put_bulk`. It sends them in bounded requests (1,000
+vectors by default). Each request is all-or-nothing, but the call is not: if one
+fails, the requests before it stay written, and the error's `offset` is the first
+vector that may not be written. Resending from there writes the same values
+again, because a put replaces any vector with the same ID. If another writer
+changed one of those vectors in the meantime, the resend overwrites that newer
+value. `put_bulk` itself resends a request only when the database wrote nothing:
+when it was busy, or when the collection changed under the request.
+
+```python
+rows = [(f"p{i}", embedding, {"category": "tools"}) for i in range(10_000)]
+result = db.vector.put_bulk(schema, rows)
+print(result.inserted, result.requests)
+```
+
 ### Search text
 
 Index the description explicitly, then use ranked BM25 search. Search defaults

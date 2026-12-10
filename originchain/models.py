@@ -495,6 +495,18 @@ class VectorDeleteBulkResult:
 
 
 @dataclass(frozen=True)
+class VectorPutBulkResult:
+    """What ``client.vector.put_bulk`` wrote. ``inserted`` sums the engine's
+    per-request ``inserted`` (duplicate ids inside one request each count, and
+    the last one wins). ``requests`` is how many requests committed, and
+    ``elapsed_ms`` sums the engine's own time for them."""
+
+    inserted: int
+    requests: int
+    elapsed_ms: int
+
+
+@dataclass(frozen=True)
 class IvfRebalanceStatus:
     """``GET /vector/:table/ivf-rebalance-status`` response. ``action``
     is one of ``"none" | "recommended" | "required"``; nothing is

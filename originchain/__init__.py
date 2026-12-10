@@ -80,6 +80,7 @@ from .models import (
     VectorDeleteResult,
     VectorHit,
     VectorHitV2,
+    VectorPutBulkResult,
 )
 
 # Short names for new applications; established names remain supported.
@@ -131,6 +132,7 @@ __all__ = [
     # 0.5 additions
     "VectorDeleteResult",
     "VectorDeleteBulkResult",
+    "VectorPutBulkResult",
     "IvfRebalanceStatus",
     "TrainAndInstallCentroidsResult",
     "CentroidsPreview",
