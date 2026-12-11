@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "originchaindb"
-version = "1.0.0rc1"
+version = "1.0.0"
 description = "OriginChainDB Python client for SQL, full-text search, vector search, and graph queries."
 readme = "README.md"
 authors = [{ name = "Silicoyn Technologies", email = "support@originchaindb.com" }]

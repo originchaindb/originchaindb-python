@@ -8,11 +8,11 @@ for these operations, with native Python types and conventions.
 
 **Requirements:** Python 3.10+. **Package:** `originchaindb` (import `originchain`).
 
-> **1.0.0rc1** is a release candidate, published on PyPI as
-> [`originchaindb`](https://pypi.org/project/originchaindb/1.0.0rc1/). The
+> **1.0.0** is published on PyPI as
+> [`originchaindb`](https://pypi.org/project/originchaindb/1.0.0/). The
 > `originchaindb` 0.1.x releases on PyPI are an older generated client with a
 > different API, and the PyPI package `originchain` is the previous name of this
-> SDK; neither matches this README.
+> SDK and is no longer updated; neither matches this README.
 
 [Install](#installation) | [Connect](#connect-and-run-your-first-query) |
 [Examples](#product-catalog-example) | [Results](#understanding-sql-results) |
@@ -20,14 +20,16 @@ for these operations, with native Python types and conventions.
 
 ## Installation
 
-Install the release candidate from PyPI, pinning the exact version:
+Install from PyPI:
 
 ```sh
-python -m pip install "originchaindb==1.0.0rc1"
+python -m pip install originchaindb
 ```
 
-Because it is a pre-release, pip selects it only when the version is pinned or
-`--pre` is given; an unpinned `pip install originchaindb` resolves the older 0.1.x client.
+Moving from the `originchain` package? Uninstall it first
+(`python -m pip uninstall originchain`). Both packages provide the `originchain`
+import, so only one of them can be installed at a time. Then follow the
+[migration guide](docs/migration-v1.md).
 
 The import remains `originchain`. Both synchronous and asynchronous clients are
 included; no separate async package is needed.

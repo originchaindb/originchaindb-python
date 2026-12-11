@@ -403,7 +403,7 @@ class AsyncOriginChain:
             headers={
                 **identity,
                 **({"Authorization": f"Bearer {token}"} if token else {}),
-                "User-Agent": user_agent or "originchaindb-python/1.0.0rc1",
+                "User-Agent": user_agent or "originchaindb-python/1.0.0",
             },
         )
         self.schemas = _AsyncSchemas(self)

@@ -1,9 +1,9 @@
 # Quality checks and verified builds
 
 The [CI workflow](https://github.com/originchaindb/originchaindb-python/actions/workflows/ci.yml) tests the
-SDK before building a package candidate. A successful build is still an unreleased
-candidate. Package publication is paused; no CI job here publishes a package,
-creates a release tag, or creates a GitHub Release.
+SDK before building a package candidate. A successful build is a candidate until
+the manually dispatched release workflow publishes that exact build. No CI job
+publishes a package, creates a release tag, or creates a GitHub Release.
 
 ## What CI checks
 
@@ -83,23 +83,18 @@ intended to consume. An attestation establishes artifact origin; it does not
 replace review, tests or a vulnerability assessment. See GitHub's
 [artifact attestation verification guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-artifact-attestations-with-the-github-cli).
 
-Continue using the README's source installation while registry publication is
-paused. When publishing resumes, release instructions must identify the exact
-registry coordinate/version, supported runtimes, migration notes, successful CI
-run and artifact digest. Install that exact version in a fresh application, verify
-the registry's provenance/signature where supported, and run a connection smoke
-test before updating production. Never substitute an older registry package for
-this source candidate just because it has the same package name.
+Install an exact released version in a fresh application, verify the registry's
+provenance/signature where supported, and run a connection smoke test before
+updating production. Never substitute an older registry package (the
+`originchaindb` 0.1.x releases) for 1.0 just because it has the same package name.
 
-## Registry installation after publication resumes
+## Registry installation
 
-The following is a future installation template, not an available version.
-Replace `RELEASED_VERSION` (or `RELEASED_TAG` for Go) with the exact version
-announced in a verified release. Confirm its registry coordinate and provenance
-first. Until then, use the source instructions in the README.
+Install an exact released version, and confirm its registry coordinate and
+provenance first:
 
 ```sh
-python -m pip install "originchaindb==RELEASED_VERSION"
+python -m pip install "originchaindb==1.0.0"
 ```
 
 Commit your application's dependency lockfile and review its resolved version.

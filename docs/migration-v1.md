@@ -1,8 +1,8 @@
 # Migrating to API v1
 
-This guide applies to the 1.0 source candidates. Package publication is paused;
-install the reviewed source using this repository's README. A registry install
-can select an earlier package with a different API.
+This guide applies to the 1.0 releases. Install `originchaindb` 1.0.0 or later as
+this repository's README describes. The `originchaindb` 0.1.x releases and the
+older `originchain` package have a different API.
 
 1. Copy the complete database address from Connect into `OC_URL`, and use the
    database access token as `OC_TOKEN`. Remove application code that builds a
@@ -26,7 +26,7 @@ changing older call sites. The native consumer tests preserve the common v1 API.
 
 Source candidates are identified by their exact Git commit. A candidate version
 does not imply registry publication or production server compatibility.
-Once stable 1.0 packages are published, patch releases preserve public signatures
+From 1.0.0, patch releases preserve public signatures
 and behavior except documented bug/security fixes; minor releases add compatible
 features. Removing supported methods or changing wire/result semantics requires
 a major version, migration notes, and updated cross-language contract review.
