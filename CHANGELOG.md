@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc.1 — unreleased
+## 1.0.0 — 2026-12-11
 
 - The PyPI distribution is now `originchaindb` (it was `originchain`). The import
   name stays `originchain`, so application code does not change.
@@ -30,4 +30,4 @@
   every attempt. A failed request is raised as `BatchWriteError` with the input
   range it covered.
 
-This candidate has not been published to package registries.
+Published on PyPI as `originchaindb` 1.0.0. The `originchain` package is no longer updated.

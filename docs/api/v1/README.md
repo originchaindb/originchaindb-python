@@ -1,6 +1,6 @@
 # API v1: Python
 
-This reference describes the 1.0 source candidate's shared core and application
+This reference describes the 1.0 release's shared core and application
 integration APIs. See the [installation and data examples](../../../README.md),
 [migration guide](../../migration-v1.md), and [source](../../../originchain)
 for complete signatures, native types and language-specific helpers.
