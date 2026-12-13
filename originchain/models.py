@@ -122,6 +122,35 @@ def _decode_sql_rows(
     return decoded
 
 
+#: Replies that wrote nothing. An unknown kind counts as a write.
+_READ_KINDS = frozenset({"select", "explain", "set", "maintenance"})
+
+
+def _reply_kinds(payload: Mapping[str, Any]) -> set[Any]:
+    """The reply's kind, or the kinds of every statement of a batch."""
+    if payload.get("kind") != "batch":
+        return {payload.get("kind")}
+    return {kind for child in payload.get("results") or [] if isinstance(child, Mapping)
+            for kind in _reply_kinds(child)}
+
+
+def _already_ran(payload: Mapping[str, Any]) -> str:
+    """What a caller who expected a SELECT must know: the server ran the
+    statement before it replied, so sending it again can write twice."""
+    from .errors import _batch_failure, _batch_reason
+
+    if _batch_reason(payload) or payload.get("stopped_on_error"):
+        return _batch_failure(payload)
+    kinds = _reply_kinds(payload)
+    if "tx" in kinds:
+        outcome = "The server has already run it: check what was committed before sending it again."
+    elif kinds <= _READ_KINDS:
+        outcome = "The server reported no write."
+    else:
+        outcome = "The statement WAS applied: do not retry it."
+    return f"{outcome} Use sql.run for this statement."
+
+
 def _decode_sql_response(payload: Mapping[str, Any]) -> SqlResponse:
     """Tagged-union decode. ``kind`` discriminates on the wire."""
     kind = payload.get("kind")
@@ -142,7 +171,11 @@ def _decode_sql_response(payload: Mapping[str, Any]) -> SqlResponse:
             rows_affected=_optional_row_count(payload, "rows_affected"),
             rows_buffered=_optional_row_count(payload, "rows_buffered"),
         )
-    raise ValueError(f"unknown SQL response kind: {kind!r}")
+    from .errors import OCProtocolError
+
+    raise OCProtocolError(  # also a ValueError
+        f"unknown SQL response kind: {kind!r}. {_already_ran(payload)}", status=200, body=payload
+    )
 
 
 # ─────────────────────────── Vector ───────────────────────────
@@ -268,7 +301,7 @@ def _decode_sql_result(payload: Mapping[str, Any]) -> SqlResult:
         from .errors import OCValidationError
 
         raise OCValidationError(
-            f"sql.query expected SELECT, got kind={payload.get('kind')!r}",
+            f"sql.query expected SELECT, got kind={payload.get('kind')!r}. {_already_ran(payload)}",
             status=200, body=payload,
         )
     column_types = _sql_column_types(payload)

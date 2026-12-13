@@ -55,6 +55,51 @@ def test_failed_batch_raises_with_partial_results_and_is_not_replayed(mock_clien
     assert caught.value.request_id == "batch-request"
 
 
+def failed_batch(mock_client, **fields):
+    payload = {
+        "kind": "batch",
+        "stopped_on_error": True,
+        "results": [{"kind": "insert", "inserted": 1}],
+        "error": "statement 2 of the batch failed: duplicate key",
+        "failed_status": 409,
+        "sqlstate": "23505",
+        **fields,
+    }
+    with pytest.raises(OCBatchError) as caught:
+        mock_client(lambda _: httpx.Response(200, json=payload)).sql.run("INSERT; INSERT")
+    error = caught.value
+    # The shape of the results does not depend on the rollback.
+    assert [(r.kind, r.rows_affected) for r in error.result.results] == [("insert", 1)]
+    return error
+
+
+def test_failed_batch_says_why_and_that_it_was_rolled_back(mock_client):
+    error = failed_batch(
+        mock_client, rolled_back=True, note="nothing statements 1 to 2 wrote was committed."
+    )
+    assert error.rolled_back is True
+    assert str(error) == (
+        "SQL batch contains a failed statement: statement 2 of the batch failed: duplicate key. "
+        "Rolled back: yes. Server note: nothing statements 1 to 2 wrote was committed."
+    )
+
+
+def test_failed_batch_does_not_guess_a_rollback(mock_client):
+    error = failed_batch(mock_client)
+    assert error.rolled_back is None
+    assert str(error) == (
+        "SQL batch contains a failed statement: statement 2 of the batch failed: duplicate key. "
+        "Rolled back: not reported, so check what was kept before retrying."
+    )
+
+
+def test_failed_batch_reads_the_reason_of_a_nested_entry(mock_client):
+    results = [{"kind": "insert", "inserted": 1}, {"error": "duplicate key"}]
+    payload = {"kind": "batch", "results": results, "rolled_back": False}
+    with pytest.raises(OCBatchError, match="failed statement: duplicate key. Rolled back: no."):
+        mock_client(lambda _: httpx.Response(200, json=payload)).sql.run("INSERT; INSERT")
+
+
 def test_successful_batch_preserves_each_result(mock_client):
     client = mock_client(
         lambda request: httpx.Response(

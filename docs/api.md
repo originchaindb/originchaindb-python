@@ -18,8 +18,9 @@ graph = db.graph.query("MATCH (n) RETURN $name", {"name": "one"})
 and `raw`. Full-text results expose `hits`, `facets`, and `raw`.
 
 Catch `originchain.OCError`; inspect `status` and `request_id` for HTTP failures.
-`OCBatchError.result` contains the partial SQL result. `OCProtocolError` identifies
-malformed responses.
+`OCBatchError.result` contains the partial SQL result, and `OCBatchError.rolled_back`
+says whether the server undid the batch. `OCProtocolError` identifies malformed
+responses.
 
 Use `Client.from_env(timeout=10)` to change the timeout in seconds. Use
 `AsyncClient.from_env()` with `async with` and `await` for async applications.

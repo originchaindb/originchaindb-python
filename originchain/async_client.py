@@ -75,6 +75,7 @@ from .models import (
     SqlSelect,
     TenantUsage,
     VectorHit,
+    _already_ran,
     _decode_sql_response,
 )
 
@@ -403,7 +404,7 @@ class AsyncOriginChain:
             headers={
                 **identity,
                 **({"Authorization": f"Bearer {token}"} if token else {}),
-                "User-Agent": user_agent or "originchaindb-python/1.0.0",
+                "User-Agent": user_agent or "originchaindb-python/1.0.1",
             },
         )
         self.schemas = _AsyncSchemas(self)
@@ -497,12 +498,17 @@ class AsyncOriginChain:
         self, query: str, params: Optional[Sequence[Any]] = None, *,
         retry_safe: bool = False, idempotency_key: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
+        """Run a SELECT and return the first row. See :meth:`OriginChain.sql_one`."""
+        from ._namespaces import _refuse_write
+
+        _refuse_write("sql_one", query)
         resp = await self._sql_callable_impl(
             query, params, retry_safe=retry_safe, idempotency_key=idempotency_key
         )
         if not isinstance(resp, SqlSelect):
             raise OCValidationError(
-                f"sql_one expected SELECT, got {type(resp).__name__}"
+                f"sql_one expected SELECT, got {type(resp).__name__}. "
+                f"{_already_ran({'kind': resp.kind})}", status=200,
             )
         if not resp.rows:
             return None

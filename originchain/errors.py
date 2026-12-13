@@ -19,7 +19,7 @@ class. Specific subclasses let callers branch on retryability:
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 
 class OCError(Exception):
@@ -45,16 +45,56 @@ class OCProtocolError(OCError, ValueError):
     """The server response does not match the supported response contract."""
 
 
+def _batch_reason(raw: Mapping[str, Any]) -> Optional[str]:
+    """The server's reason for a failed batch, from the batch or a nested entry."""
+    if raw.get("error"):
+        return str(raw["error"])
+    for child in raw.get("results") or []:
+        reason = _batch_reason(child) if isinstance(child, Mapping) else None
+        if reason:
+            return reason
+    return None
+
+
+def _rolled_back(raw: Mapping[str, Any]) -> Optional[bool]:
+    value = raw.get("rolled_back")
+    return value if isinstance(value, bool) else None
+
+
+def _batch_failure(raw: Mapping[str, Any]) -> str:
+    """What failed, whether the batch was rolled back, and the server's note."""
+    message = "SQL batch contains a failed statement"
+    reason = _batch_reason(raw)
+    if reason:
+        message += f": {reason.rstrip('.')}"
+    rolled_back = _rolled_back(raw)
+    if rolled_back is None:
+        message += ". Rolled back: not reported, so check what was kept before retrying."
+    else:
+        message += f". Rolled back: {'yes' if rolled_back else 'no'}."
+    if raw.get("note"):
+        message += f" Server note: {raw['note']}"
+    return message
+
+
 class OCBatchError(OCError):
     """A SQL batch stopped after a failure. ``result`` retains partial results.
 
-    A batch is not necessarily atomic. Inspect its results before deciding
-    whether to retry any statement.
+    The message carries the server's reason. Check ``rolled_back`` before
+    deciding whether to retry: after a rollback, ``result.results`` still shows
+    what each statement did while it ran, not what was kept.
     """
 
     def __init__(self, result: Any):
-        super().__init__("SQL batch contains a failed statement", status=200)
+        raw = getattr(result, "raw", None)
+        raw = raw if isinstance(raw, Mapping) else {}
+        super().__init__(_batch_failure(raw), status=200)
         self.result = result
+        #: ``True`` when the server rolled the batch back, ``None`` when it did
+        #: not say. A schema change or ``COMMIT`` inside the batch stays applied
+        #: even then: ``result.raw["committed_through"]``, when present, is the
+        #: number of the last statement that was kept.
+        self.rolled_back: Optional[bool] = _rolled_back(raw)
 
 
 class OCPaymentRequiredError(OCError):

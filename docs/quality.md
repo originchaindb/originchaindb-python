@@ -94,7 +94,7 @@ Install an exact released version, and confirm its registry coordinate and
 provenance first:
 
 ```sh
-python -m pip install "originchaindb==1.0.0"
+python -m pip install "originchaindb==1.0.1"
 ```
 
 Commit your application's dependency lockfile and review its resolved version.
