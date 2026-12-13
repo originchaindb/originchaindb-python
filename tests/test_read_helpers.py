@@ -49,6 +49,9 @@ WRITES = [
     "INSERT INTO demo.items VALUES (1) RETURNING id",
     "INSERT INTO demo.items VALUES (1); SELECT 1",
     " \r\n\t-- SELECT\n/* a /* nested */ b */ ( INSERT INTO demo.items VALUES (1))",
+    ";INSERT INTO demo.items VALUES (1)",
+    "\ufeffINSERT INTO demo.items VALUES (1)",
+    "\u200bDELETE FROM demo.items WHERE id = 1",
 ]
 
 READS = [
@@ -66,7 +69,7 @@ READS = [
     "/* outer /* DROP */ still a comment */ SELECT 1",
     "SELECT inserted FROM demo.updates",
     "inserted_rows",
-    "/* an unclosed comment INSERT",
+    "/* an unclosed comment\nINSERT INTO demo.items VALUES (1)",
 ]
 
 
@@ -130,6 +133,9 @@ def test_a_read_is_still_sent(mock_client, helper, statement):
         ("WITH x AS (SELECT 1 AS n) INSERT INTO demo.items SELECT n FROM x", INSERTED),
         ("SELECT 1; INSERT INTO demo.items VALUES (1)",
          {"kind": "batch", "results": [SELECTED, INSERTED]}),
+        # A batch reply that names no statement kind is not proof that nothing was written.
+        ("SELECT 1; INSERT INTO demo.items VALUES (1)", {"kind": "batch"}),
+        ("SELECT 1; INSERT INTO demo.items VALUES (1)", {"kind": "batch", "results": []}),
     ],
 )
 def test_a_write_the_server_applied_is_reported_as_applied(mock_client, helper, statement, reply):

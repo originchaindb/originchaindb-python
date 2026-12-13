@@ -161,11 +161,11 @@ _WORD = re.compile(r"\w+")
 
 
 def _first_word(sql: str) -> str:
-    """The first word of ``sql`` in upper case, past whitespace, ``(`` and
-    comments. Block comments nest. An unclosed comment gives ``""``."""
+    """The first word of ``sql`` in upper case, past whitespace, ``(``, ``;``,
+    a byte order mark, a zero-width space and comments. Block comments nest. An unclosed comment gives ``""``."""
     at = 0
     while at < len(sql):
-        if sql[at].isspace() or sql[at] == "(":
+        if sql[at].isspace() or sql[at] in "(;\ufeff\u200b":
             at += 1
         elif sql.startswith("--", at):
             at = sql.find("\n", at)

@@ -279,7 +279,7 @@ a count. Empty rows are not evidence of a failed statement: a write may return
 only counts. Conversely, a malformed response is an error, not an empty success.
 
 A table column whose value is NULL is left out of the row, so read it with
-`row.get("age")`, not `row["age"]`. `columns` still lists it.
+`row.get("age")`, not `row["age"]`. `columns` lists it when the server sends a column list.
 
 Numeric and temporal **strings** remain strings. Convert them deliberately in
 your application when you know the column type. Unsupported write-count ranges

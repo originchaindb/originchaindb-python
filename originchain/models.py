@@ -144,7 +144,7 @@ def _already_ran(payload: Mapping[str, Any]) -> str:
     kinds = _reply_kinds(payload)
     if "tx" in kinds:
         outcome = "The server has already run it: check what was committed before sending it again."
-    elif kinds <= _READ_KINDS:
+    elif kinds and kinds <= _READ_KINDS:
         outcome = "The server reported no write."
     else:
         outcome = "The statement WAS applied: do not retry it."
