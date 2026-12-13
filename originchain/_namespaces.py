@@ -23,6 +23,7 @@ from __future__ import annotations
 from ._paths import segment
 
 import json as _json
+import re
 import time
 import warnings
 from typing import TYPE_CHECKING, Any, Iterable, List, Literal, Mapping, Optional, Sequence
@@ -150,6 +151,56 @@ def _positional_params(params: Sequence[Any]) -> list[Any]:
     return list(params)
 
 
+#: First words that always write. CALL is not here: a procedure can return rows.
+_WRITE_WORDS = frozenset({
+    "INSERT", "UPDATE", "DELETE", "MERGE", "TRUNCATE", "CREATE", "ALTER", "DROP",
+    "GRANT", "REVOKE", "REFRESH", "COMMENT",
+})
+_COMMENT_MARK = re.compile(r"/\*|\*/")
+_WORD = re.compile(r"\w+")
+
+
+def _first_word(sql: str) -> str:
+    """The first word of ``sql`` in upper case, past whitespace, ``(``, ``;``,
+    a byte order mark, a zero-width space and comments. Block comments nest. An unclosed comment gives ``""``."""
+    at = 0
+    while at < len(sql):
+        if sql[at].isspace() or sql[at] in "(;\ufeff\u200b":
+            at += 1
+        elif sql.startswith("--", at):
+            at = sql.find("\n", at)
+            if at < 0:
+                return ""
+        elif sql.startswith("/*", at):
+            depth = 0
+            for mark in _COMMENT_MARK.finditer(sql, at):
+                depth += 1 if mark[0] == "/*" else -1
+                if depth == 0:
+                    at = mark.end()
+                    break
+            else:
+                return ""
+        else:
+            break
+    word = _WORD.match(sql, at)
+    return word[0].upper() if word else ""
+
+
+def _refuse_write(method: str, sql: str) -> None:
+    """Stop a write before it is sent by a method that only returns rows.
+
+    The server applies a write before it replies, so an error after the reply
+    would invite a retry that writes twice."""
+    from .errors import OCValidationError
+
+    word = _first_word(sql)
+    if word in _WRITE_WORDS:
+        raise OCValidationError(
+            f"{method} only reads, and this statement starts with {word}. "
+            "Nothing was sent. Use sql.run for statements that write."
+        )
+
+
 def _cypher_body(
     query: str, params: Optional[Mapping[str, Any]], default_schema: Optional[str],
 ) -> dict[str, Any]:
@@ -207,6 +258,9 @@ class _SqlNamespace:
     ) -> SqlResult:
         """Run a SELECT against the substrate.
 
+        A statement that starts with a write such as INSERT is refused
+        before it is sent: use :meth:`run`.
+
         ``params`` binds **positionally**: pass a list/tuple whose
         order matches the ``$1``, ``$2``, … placeholders in ``query``.
         It is forwarded verbatim as a JSON array on the ``params``
@@ -227,6 +281,7 @@ class _SqlNamespace:
         Returns a :class:`SqlResult` with rows, column ordering and optional
         server ``column_types``. Temporal and numeric text is preserved;
         floating specials are decoded only for explicitly typed columns."""
+        _refuse_write("sql.query", query)
         body: dict[str, Any] = {"sql": query}
         if params is not None:
             body["params"] = _positional_params(params)

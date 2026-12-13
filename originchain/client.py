@@ -64,6 +64,7 @@ from .models import (
     SqlSelect,
     TenantUsage,
     VectorHit,
+    _already_ran,
     _decode_sql_response,
 )
 
@@ -424,7 +425,7 @@ class OriginChain:
             headers={
                 **identity,
                 **({"Authorization": f"Bearer {token}"} if token else {}),
-                "User-Agent": user_agent or "originchaindb-python/1.0.0",
+                "User-Agent": user_agent or "originchaindb-python/1.0.1",
             },
         )
         self.schemas = _Schemas(self)
@@ -557,13 +558,18 @@ class OriginChain:
         """Convenience: run a SELECT and return the first row (or
         ``None`` if no rows). Raises :class:`OCValidationError` if the
         statement isn't a SELECT - there's no "first" of an INSERT or
-        DELETE translation."""
+        DELETE translation. A statement that starts with a write is
+        refused before it is sent: use ``client.sql.run``."""
+        from ._namespaces import _refuse_write
+
+        _refuse_write("sql_one", query)
         resp = self._sql_callable_impl(
             query, params, retry_safe=retry_safe, idempotency_key=idempotency_key
         )
         if not isinstance(resp, SqlSelect):
             raise OCValidationError(
-                f"sql_one expected SELECT, got {type(resp).__name__}"
+                f"sql_one expected SELECT, got {type(resp).__name__}. "
+                f"{_already_ran({'kind': resp.kind})}", status=200,
             )
         if not resp.rows:
             return None

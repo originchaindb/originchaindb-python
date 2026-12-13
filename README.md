@@ -8,8 +8,8 @@ for these operations, with native Python types and conventions.
 
 **Requirements:** Python 3.10+. **Package:** `originchaindb` (import `originchain`).
 
-> **1.0.0** is published on PyPI as
-> [`originchaindb`](https://pypi.org/project/originchaindb/1.0.0/). The
+> **1.0.1** is published on PyPI as
+> [`originchaindb`](https://pypi.org/project/originchaindb/1.0.1/). The
 > `originchaindb` 0.1.x releases on PyPI are an older generated client with a
 > different API, and the PyPI package `originchain` is the previous name of this
 > SDK and is no longer updated; neither matches this README.
@@ -30,6 +30,13 @@ Moving from the `originchain` package? Uninstall it first
 (`python -m pip uninstall originchain`). Both packages provide the `originchain`
 import, so only one of them can be installed at a time. Then follow the
 [migration guide](docs/migration-v1.md).
+
+If you uninstalled `originchain` after installing `originchaindb`, the shared
+files are gone and `from originchain import Client` fails. Put them back with:
+
+```sh
+python -m pip install --force-reinstall --no-deps originchaindb
+```
 
 The import remains `originchain`. Both synchronous and asynchronous clients are
 included; no separate async package is needed.
@@ -154,7 +161,8 @@ Treat its response as a batch report, not as a promise of transaction atomicity.
 ### Query with SQL
 
 Use `sql.run` (with the language's casing) for a complete statement result.
-`execute` is an alias; `query` is intended for SELECT results.
+`execute` is an alias. `query` and `sql_one` are for reads: they refuse a
+statement that starts with a write, such as INSERT, before sending it.
 
 ```python
 result = db.sql.run("SELECT id, name FROM sdk_examples.products WHERE id = $1", ["p1"])
@@ -211,6 +219,10 @@ for hit in matches.hits:
     print(hit.doc_id, hit.score)
 ```
 
+Highlights and facets come from text that is also stored through the document
+endpoint: `POST $OC_URL/fts/<table>/<field>/doc` with `doc_id`, `text` and `facets`.
+This SDK has no call for it. It does not replace `fts.index`: a document needs both.
+
 The result contains `hits`, optional `facets`, and the original response.
 Hits have a document ID and score; unranked modes use zero for the score.
 Writing a row does not imply this example's separate full-text or vector index
@@ -266,13 +278,20 @@ Write counts use `int | None`; `None` means the server did not report
 a count. Empty rows are not evidence of a failed statement: a write may return
 only counts. Conversely, a malformed response is an error, not an empty success.
 
+A table column whose value is NULL is left out of the row, so read it with
+`row.get("age")`, not `row["age"]`. `columns` lists it when the server sends a column list.
+
 Numeric and temporal **strings** remain strings. Convert them deliberately in
 your application when you know the column type. Unsupported write-count ranges
 raise a protocol error instead of silently rounding.
 
-Multi-statement batches can partially succeed. A failed batch exposes the
-available statement results through its error. Do not assume batches are atomic
-or replay an entire batch without checking which statements completed.
+A failed multi-statement batch raises `OCBatchError`, and its message carries the
+server's reason. Check `error.rolled_back` before retrying. `True` means the server
+undid the batch: `error.result.results` then shows what each statement did while it
+ran, not what was kept. `None` means the server did not say, as for a batch that
+opens its own `BEGIN`. A schema change or `COMMIT` inside the batch stays applied
+even after a rollback; `error.result.raw["committed_through"]`, when present, is the
+number of the last statement that was kept.
 
 ## Timeouts and client lifetime
 
@@ -311,8 +330,7 @@ from originchain import OCBatchError, OCError
 try:
     result = db.sql.run("SELECT $1 AS value", [7])
 except OCBatchError as error:
-    partial = error.result
-    print("Completed/failed statements:", len(partial.results))
+    print(error, "rolled back:", error.rolled_back)
 except OCError as error:
     print("HTTP status:", error.status, "request ID:", error.request_id)
 ```

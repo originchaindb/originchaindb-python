@@ -10,13 +10,17 @@ older `originchain` package have a different API.
 2. Use the resource entry points in the [API v1 reference](api/v1/README.md).
    Run the README's first query before moving your application queries.
 3. Read SQL results as statement envelopes. Missing write counts remain unknown;
-   a batch can partially succeed. Preserve nested results when handling failures.
+   a failed batch raises `OCBatchError`, and its `rolled_back` says whether the
+   server undid the batch. Preserve nested results when handling failures.
 4. Preserve exact numbers and numeric strings. Use the optional model conversion
    API with native types or an explicit validating decoder.
 5. Reuse clients according to the language's concurrency/ownership guidance.
    Add a credential provider or local observer only when your application needs it.
 6. Run the complete catalog example in a development database, then validate
    your own schemas, permissions, query behavior and failure handling.
+
+`db.ask` was removed, and this SDK has no replacement for it. Write the query
+yourself and run it with `db.sql.query`.
 
 Static-token construction remains supported. Python and TypeScript retain their
 existing compatibility helpers; consult their deprecation messages before

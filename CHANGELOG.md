@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.1 — 2026-12-13
+
+- `sql.query` and `sql_one` refuse a statement that starts with a write, such as
+  INSERT, before sending it. They used to send it, the server applied it, and only
+  then did the call raise, so a retry wrote twice. Use `sql.run` for writes.
+- When a write still reaches the server, for example `SELECT 1; INSERT ...`, the
+  error says that it was applied and must not be retried. The exception is still
+  caught by the handlers that caught it in 1.0.0.
+- A failed batch's error message carries the server's reason, and the new
+  `OCBatchError.rolled_back` says whether the server undid the batch.
+- The README covers NULL columns, highlights, checking a failed batch, and
+  repairing an install after `originchain` was uninstalled. The migration guide
+  notes that `db.ask` was removed.
+
 ## 1.0.0 — 2026-12-11
 
 - The PyPI distribution is now `originchaindb` (it was `originchain`). The import

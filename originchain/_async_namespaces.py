@@ -43,7 +43,7 @@ from .models import (
     _decode_sql_result,
 )
 from .models import SqlResponse
-from ._namespaces import RefreshMode, _normalize_refresh_mode, _positional_params
+from ._namespaces import RefreshMode, _normalize_refresh_mode, _positional_params, _refuse_write
 
 if TYPE_CHECKING:
     from .async_client import AsyncOriginChain
@@ -83,6 +83,9 @@ class _AsyncSqlNamespace:
     ) -> SqlResult:
         """Run a SELECT against the substrate.
 
+        A statement that starts with a write such as INSERT is refused
+        before it is sent: use :meth:`run`.
+
         ``params`` binds **positionally**: pass a list/tuple whose
         order matches the ``$1``, ``$2``, … placeholders in ``query``.
         It is forwarded verbatim as a JSON array on the ``params``
@@ -103,6 +106,7 @@ class _AsyncSqlNamespace:
         Returns a :class:`SqlResult` with rows, column ordering and optional
         server ``column_types``. Temporal and numeric text is preserved;
         floating specials are decoded only for explicitly typed columns."""
+        _refuse_write("sql.query", query)
         body: dict[str, Any] = {"sql": query}
         if params is not None:
             body["params"] = _positional_params(params)
