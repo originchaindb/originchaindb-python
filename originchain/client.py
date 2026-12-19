@@ -438,6 +438,8 @@ class OriginChain:
         self.sql = _SqlNamespace(self)
         self.vector = _VectorNamespace(self)
         self.fts = _FtsNamespace(self)
+        from ._cdc import _CdcNamespace
+        self.cdc = _CdcNamespace(self)
         # 0.5: admin surface for the per-tenant replication-mode config
         # routes under `/v1/admin/*`, which live outside the database's
         # address and are resolved against its origin.
@@ -926,6 +928,15 @@ class OriginChain:
                 retry_after=1.0 if retry_after is None else retry_after,
                 status=status,
                 body=body,
+            )
+        if status == 410 and isinstance(body, dict) and body.get("error") == "cdc_cursor_expired":
+            from ._cdc import CdcCursorExpiredError
+            earliest = body.get("earliest_cursor")
+            raise CdcCursorExpiredError(
+                body.get("message") or msg or "cdc cursor expired",
+                status=status,
+                body=body,
+                earliest_cursor=earliest if isinstance(earliest, str) else None,
             )
         if 500 <= status < 600:
             raise OCServerError(msg or f"server error {status}", status=status, body=body)

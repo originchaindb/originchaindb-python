@@ -52,7 +52,7 @@ async def test_public_namespace_methods_and_arguments_match():
         async with AsyncOriginChain(
             url="https://test.invalid/v1/tenants/t", token="x", verify=False,
         ) as asynchronous:
-            for name in ("schemas", "rows", "sql", "vector", "fts", "graph", "admin"):
+            for name in ("schemas", "rows", "sql", "vector", "fts", "graph", "cdc", "admin"):
                 lhs, rhs = getattr(sync, name), getattr(asynchronous, name)
                 public = {n for n in dir(lhs) if not n.startswith("_") and callable(getattr(lhs, n))}
                 assert public == {

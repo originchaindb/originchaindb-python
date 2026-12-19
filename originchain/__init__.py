@@ -30,6 +30,16 @@ namespace.
 from .iteration import BatchResult, BatchWriteError, RowPage
 from .integration import RequestEvent, OCCredentialError, RowDecodeError, map_rows
 from ._query_metrics import QueryMetricsBucket, QueryMetricsResponse
+from ._cdc import (
+    CdcCursorExpiredError,
+    CdcEvent,
+    CdcFilterConfig,
+    CdcModel,
+    CdcOp,
+    CdcPollBatch,
+    CdcSlotStatus,
+    CdcSnapshotPage,
+)
 from .client import OriginChain
 from .async_client import AsyncOriginChain
 
@@ -145,6 +155,15 @@ __all__ = [
     # weather-name removal
     "TenantConfiguration",
     "TenantUsage",
+    # Multi-model CDC & streaming
+    "CdcCursorExpiredError",
+    "CdcEvent",
+    "CdcFilterConfig",
+    "CdcModel",
+    "CdcOp",
+    "CdcPollBatch",
+    "CdcSlotStatus",
+    "CdcSnapshotPage",
 ]
 
 __version__ = "1.0.1"

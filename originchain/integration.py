@@ -62,7 +62,7 @@ def observe(callback: Callable[[RequestEvent], None] | None, method: str, path: 
     if callback is None:
         return
     operation = path.split("/", 1)[0]
-    if operation not in {"sql", "rows", "schemas", "vector", "fts", "graph", "cypher", "usage", "query-metrics"}:
+    if operation not in {"sql", "rows", "schemas", "vector", "fts", "graph", "cypher", "usage", "query-metrics", "cdc"}:
         operation = "other"
     status = response.status_code if response is not None else getattr(error, "status", None)
     request_id = response.headers.get("X-OC-Request-Id") if response is not None else getattr(error, "request_id", None)
